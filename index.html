@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Drift Arena - 2D Online Battle Game</title>
+    <!-- Tailwind CSS for modern, responsive UI overlays -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Orbitron & Inter for sleek sci-fi arcade aesthetic -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Orbitron:wght@600;800;900&display=swap" rel="stylesheet">
+    <!-- Tone.js for procedural Web Audio synthesized sound effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* Custom styling for game canvas, neon glows, and touch controls */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #050811;
+            font-family: 'Inter', sans-serif;
+            color: #ffffff;
+        }
+
+        .font-display {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* Neon glow utilities */
+        .neon-text-cyan {
+            text-shadow: 0 0 10px rgba(0, 243, 255, 0.8), 0 0 20px rgba(0, 243, 255, 0.4);
+        }
+        .neon-text-pink {
+            text-shadow: 0 0 10px rgba(255, 0, 128, 0.8), 0 0 20px rgba(255, 0, 128, 0.4);
+        }
+        .neon-box {
+            box-shadow: 0 0 25px rgba(0, 243, 255, 0.2), inset 0 0 15px rgba(0, 243, 255, 0.1);
+            backdrop-filter: blur(12px);
+        }
+        .btn-glow {
+            transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            box-shadow: 0 4px 15px rgba(0, 243, 255, 0.4);
+        }
+        .btn-glow:hover {
+            transform: translateY(-2px) scale(1.03);
+            box-shadow: 0 6px 25px rgba(0, 243, 255, 0.7);
+        }
+        .btn-glow:active {
+            transform: translateY(1px) scale(0.98);
+        }
+
+        /* Pulse animation for live server badge */
+        @keyframes pulse-dot {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.5); opacity: 0.5; }
+        }
+        .live-dot {
+            animation: pulse-dot 1.5s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- Main Fullscreen Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- Top HUD Overlay (Visible during gameplay) -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none p-3 sm:p-5 flex flex-col justify-between z-10">
+        
+        <!-- Top Bar: Server Status, Player Stats, and Live Leaderboard -->
+        <div class="flex justify-between items-start gap-2">
+            
+            <!-- Left: Player Vitals & Server Ping -->
+            <div class="flex flex-col gap-2">
+                <!-- Server Status Pill -->
+                <div class="inline-flex items-center gap-2 bg-slate-900/80 border border-cyan-500/30 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-md w-fit">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 live-dot"></span>
+                    <span class="text-emerald-300">US-EAST-1</span>
+                    <span class="text-slate-400">|</span>
+                    <span id="pingDisplay" class="text-cyan-300">24ms</span>
+                    <span class="text-slate-400">|</span>
+                    <span id="playerCountDisplay" class="text-slate-200">18 Online</span>
+                </div>
+
+                <!-- Energy / Shield & Boost Bars -->
+                <div class="bg-slate-900/80 border border-slate-700/70 rounded-2xl p-3 backdrop-blur-md w-48 sm:w-64 shadow-lg">
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-cyan-400 tracking-wider">CORE SHIELD</span>
+                        <span id="hpText" class="text-white">100%</span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mb-2.5">
+                        <div id="hpBar" class="h-full bg-gradient-to-r from-cyan-500 to-blue-400 transition-all duration-150" style="width: 100%;"></div>
+                    </div>
+
+                    <div class="flex justify-between text-xs font-bold mb-1">
+                        <span class="text-fuchsia-400 tracking-wider">HYPER BOOST</span>
+                        <span id="boostText" class="text-white">READY</span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="boostBar" class="h-full bg-gradient-to-r from-fuchsia-500 to-pink-500 transition-all duration-75" style="width: 100%;"></div>
+                    </div>
+                </div>
+
+                <!-- Kill Feed -->
+                <div id="killFeed" class="flex flex-col gap-1 mt-1 max-w-xs"></div>
+            </div>
+
+            <!-- Right: Live Online Leaderboard -->
+            <div class="bg-slate-900/80 border border-slate-700/70 rounded-2xl p-3 sm:p-4 backdrop-blur-md w-44 sm:w-60 shadow-xl">
+                <div class="flex items-center justify-between border-b border-slate-700/80 pb-1.5 mb-2">
+                    <span class="font-display text-xs sm:text-sm font-bold text-cyan-400 tracking-wider">ARENA TOP 5</span>
+                    <span class="text-[10px] uppercase tracking-widest text-slate-400">MASS</span>
+                </div>
+                <ul id="leaderboardList" class="space-y-1.5 text-xs sm:text-sm">
+                    <!-- Populated dynamically via JS -->
+                </ul>
+            </div>
+        </div>
+
+        <!-- Bottom Bar: Desktop Controls Hint & Mobile Touch Controls -->
+        <div class="flex justify-between items-end w-full">
+            <!-- Mobile Virtual Joystick Zone (Left) -->
+            <div id="joystickZone" class="pointer-events-auto sm:hidden w-32 h-32 rounded-full bg-white/5 border border-white/15 relative flex items-center justify-center">
+                <div id="joystickKnob" class="w-12 h-12 rounded-full bg-cyan-400/50 border-2 border-cyan-300 shadow-lg pointer-events-none"></div>
+            </div>
+
+            <!-- Desktop Controls Pill -->
+            <div class="hidden sm:flex items-center gap-4 bg-slate-900/75 border border-slate-700/60 rounded-full px-5 py-2 mx-auto text-xs text-slate-300 backdrop-blur-md">
+                <span><strong class="text-cyan-400">MOUSE / WASD</strong> Steer</span>
+                <span class="text-slate-600">•</span>
+                <span><strong class="text-fuchsia-400">SPACE / CLICK</strong> Hyper Dash</span>
+                <span class="text-slate-600">•</span>
+                <span><strong class="text-amber-400">E / RIGHT-CLICK</strong> EMP Blast (300 Mass)</span>
+            </div>
+
+            <!-- Mobile Action Buttons (Right) -->
+            <div class="pointer-events-auto sm:hidden flex flex-col gap-3">
+                <button id="mobileEmpBtn" class="w-16 h-16 rounded-full bg-amber-500/30 border-2 border-amber-400 text-amber-200 font-display font-bold text-xs shadow-lg active:scale-90 flex items-center justify-center">
+                    EMP
+                </button>
+                <button id="mobileDashBtn" class="w-20 h-20 rounded-full bg-fuchsia-500/40 border-2 border-fuchsia-400 text-white font-display font-bold text-sm shadow-lg active:scale-90 flex items-center justify-center">
+                    DASH
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Lobby / Start Screen Modal -->
+    <div id="lobbyModal" class="fixed inset-0 z-20 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="neon-box bg-slate-900/90 border border-cyan-500/40 rounded-3xl p-6 sm:p-8 max-w-md w-full text-center relative overflow-hidden">
+            
+            <!-- Live Server Pill -->
+            <div class="inline-flex items-center gap-2 bg-cyan-950/80 border border-cyan-500/30 rounded-full px-3.5 py-1 text-xs font-semibold text-cyan-300 mb-4">
+                <span id="serverDot" class="w-2 h-2 rounded-full bg-amber-400 live-dot"></span>
+                <span id="lobbyOnlineBadge">CONNECTING TO SERVER...</span>
+            </div>
+
+            <h1 class="font-display text-3xl sm:text-4xl font-black tracking-wider text-white neon-text-cyan mb-1">
+                NEON DRIFT
+            </h1>
+            <p class="font-display text-sm sm:text-base font-bold tracking-widest text-fuchsia-400 neon-text-pink mb-4">
+                ONLINE MULTIPLAYER ARENA
+            </p>
+
+            <!-- Room & Online Players Setup Box -->
+            <div class="bg-slate-950/85 border border-slate-800 rounded-2xl p-3.5 mb-4 text-left">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">ARENA ROOM:</span>
+                        <input id="roomCodeInput" type="text" maxlength="10" value="GLOBAL-1" class="bg-slate-900 border border-cyan-500/40 rounded-lg px-2 py-0.5 text-xs font-display font-bold text-cyan-300 w-24 uppercase outline-none focus:border-cyan-400" />
+                    </div>
+                    <button id="copyInviteBtn" type="button" class="text-[11px] font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 rounded-lg px-2.5 py-1 transition-colors cursor-pointer">
+                        COPY INVITE
+                    </button>
+                </div>
+
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                    PILOTS IN THIS ROOM (<span id="lobbyPlayerCount">0</span>)
+                </div>
+                <div id="lobbyRosterList" class="max-h-20 overflow-y-auto space-y-1 text-xs text-slate-300 pr-1">
+                    <div class="text-slate-500 italic">Waiting for pilots to join...</div>
+                </div>
+            </div>
+
+            <!-- Nickname Input -->
+            <div class="mb-4 text-left">
+                <label for="playerNameInput" class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5 ml-1">
+                    Callsign / Nickname
+                </label>
+                <input 
+                    type="text" 
+                    id="playerNameInput" 
+                    maxlength="14" 
+                    placeholder="Enter your tag..." 
+                    class="w-full bg-slate-950/90 border border-slate-700 focus:border-cyan-400 rounded-xl px-4 py-2.5 text-white font-semibold outline-none transition-colors"
+                />
+            </div>
+
+            <!-- Neon Ship Skin Selector -->
+            <div class="mb-5 text-left">
+                <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2 ml-1">
+                    Select Core Chassis
+                </label>
+                <div id="skinSelector" class="grid grid-cols-4 gap-2.5">
+                    <button type="button" data-color="#00f3ff" class="skin-btn ring-2 ring-white bg-slate-800 hover:bg-slate-700 rounded-xl p-2 flex flex-col items-center gap-1 transition-all">
+                        <span class="w-5 h-5 rounded-full bg-[#00f3ff] shadow-[0_0_12px_#00f3ff]"></span>
+                        <span class="text-[10px] font-bold text-slate-300">CYBER</span>
+                    </button>
+                    <button type="button" data-color="#ff007f" class="skin-btn bg-slate-800 hover:bg-slate-700 rounded-xl p-2 flex flex-col items-center gap-1 transition-all">
+                        <span class="w-5 h-5 rounded-full bg-[#ff007f] shadow-[0_0_12px_#ff007f]"></span>
+                        <span class="text-[10px] font-bold text-slate-300">PLASMA</span>
+                    </button>
+                    <button type="button" data-color="#00ff88" class="skin-btn bg-slate-800 hover:bg-slate-700 rounded-xl p-2 flex flex-col items-center gap-1 transition-all">
+                        <span class="w-5 h-5 rounded-full bg-[#00ff88] shadow-[0_0_12px_#00ff88]"></span>
+                        <span class="text-[10px] font-bold text-slate-300">VIPER</span>
+                    </button>
+                    <button type="button" data-color="#ffaa00" class="skin-btn bg-slate-800 hover:bg-slate-700 rounded-xl p-2 flex flex-col items-center gap-1 transition-all">
+                        <span class="w-5 h-5 rounded-full bg-[#ffaa00] shadow-[0_0_12px_#ffaa00]"></span>
+                        <span class="text-[10px] font-bold text-slate-300">SOLAR</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Play Button -->
+            <button id="playBtn" class="btn-glow w-full py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-500 to-fuchsia-500 font-display font-black text-base tracking-wider text-white uppercase cursor-pointer">
+                JOIN ONLINE ARENA
+            </button>
+
+            <!-- Quick Rules & Deployment Info -->
+            <div class="mt-4 pt-3 border-t border-slate-800 text-[11px] text-slate-400 flex justify-between items-center">
+                <span>🌐 Real-Time PvP (No Bots)</span>
+                <span id="userIdBadge" class="font-mono text-[10px] text-slate-500">ID: ...</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Game Over / Respawn Modal -->
+    <div id="gameOverModal" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="neon-box bg-slate-900/95 border border-fuchsia-500/40 rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center">
+            <h2 class="font-display text-2xl sm:text-3xl font-black text-white neon-text-pink mb-1">
+                SYSTEM OFFLINE
+            </h2>
+            <p id="eliminatedByText" class="text-xs text-slate-300 mb-5">
+                Taken down in the arena
+            </p>
+
+            <div class="grid grid-cols-3 gap-2 bg-slate-950/80 border border-slate-800 rounded-2xl p-3 mb-6">
+                <div>
+                    <div class="text-[10px] font-bold text-slate-500 uppercase">Peak Mass</div>
+                    <div id="statMass" class="font-display text-base font-bold text-cyan-400">100</div>
+                </div>
+                <div>
+                    <div class="text-[10px] font-bold text-slate-500 uppercase">Kills</div>
+                    <div id="statKills" class="font-display text-base font-bold text-fuchsia-400">0</div>
+                </div>
+                <div>
+                    <div class="text-[10px] font-bold text-slate-500 uppercase">Best Rank</div>
+                    <div id="statRank" class="font-display text-base font-bold text-amber-400">#1</div>
+                </div>
+            </div>
+
+            <button id="respawnBtn" class="btn-glow w-full py-3.5 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-cyan-500 font-display font-black text-sm tracking-wider text-white uppercase cursor-pointer">
+                REDEPLOY TO ARENA
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        /**
+         * NEON DRIFT ARENA - REAL-TIME ONLINE MULTIPLAYER ENGINE
+         * - Zero AI bots: 100% real players synced via cloud state
+         * - Room switcher & shareable invite URLs (?room=XYZ) ready for Vercel deployment
+         * - Live lobby roster showing all active online pilots before and during matches
+         */
+
+        // ==========================================
+        // 0. MULTIPLAYER NETWORK & ROOM SETUP
+        // ==========================================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'neon-drift-arena';
+        const firebaseConfig = typeof __firebase_config !== 'undefined'
+            ? JSON.parse(__firebase_config)
+            : {
+                // Replace with your Firebase Web Config if self-hosting outside this environment on Vercel
+                apiKey: "YOUR_API_KEY",
+                authDomain: "YOUR_PROJECT.firebaseapp.com",
+                projectId: "YOUR_PROJECT_ID"
+            };
+
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let currentRoom = new URLSearchParams(window.location.search).get("room")?.toUpperCase() || "GLOBAL-1";
+        let unsubscribePlayers = null;
+        let lastSyncTime = 0;
+
+        document.getElementById("roomCodeInput").value = currentRoom;
+
+        async function initMultiplayer() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                currentUser = auth.currentUser;
+                if (currentUser) {
+                    document.getElementById("userIdBadge").textContent = "ID: " + currentUser.uid;
+                    document.getElementById("serverDot").classList.replace("bg-amber-400", "bg-emerald-400");
+                    subscribeToRoom(currentRoom);
+                }
+            } catch (err) {
+                console.warn("Multiplayer connection offline/unconfigured:", err);
+                document.getElementById("lobbyOnlineBadge").textContent = "LOCAL PREVIEW MODE";
+            }
+        }
+
+        function subscribeToRoom(roomId) {
+            if (!db || !currentUser) return;
+            if (unsubscribePlayers) unsubscribePlayers();
+
+            const cleanRoom = roomId.replace(/[^A-Z0-9_-]/gi, "").toUpperCase() || "GLOBAL-1";
+            currentRoom = cleanRoom;
+
+            // Update URL query param cleanly without reloading
+            const url = new URL(window.location);
+            url.searchParams.set("room", cleanRoom);
+            window.history.replaceState({}, "", url);
+
+            const playersCol = collection(db, 'artifacts', appId, 'public', 'data', `arena_players_${cleanRoom}`);
+
+            unsubscribePlayers = onSnapshot(playersCol, (snapshot) => {
+                const now = Date.now();
+                const activeRemoteMap = new Map();
+                const rosterItems = [];
+
+                snapshot.forEach((docSnap) => {
+                    const data = docSnap.data();
+                    const uid = docSnap.id;
+                    // Filter out stale disconnected sessions (> 12 seconds without heartbeat)
+                    if (now - (data.updatedAt || 0) > 12000) return;
+
+                    rosterItems.push({ uid, ...data });
+
+                    if (uid !== currentUser.uid && data.status === "PLAYING") {
+                        activeRemoteMap.set(uid, data);
+                    }
+                });
+
+                // Update Lobby Roster UI
+                document.getElementById("lobbyOnlineBadge").textContent = `ONLINE • ${rosterItems.length} IN ${cleanRoom}`;
+                document.getElementById("lobbyPlayerCount").textContent = rosterItems.length;
+                document.getElementById("playerCountDisplay").textContent = `${rosterItems.length} Online`;
+
+                const rosterEl = document.getElementById("lobbyRosterList");
+                if (rosterItems.length === 0) {
+                    rosterEl.innerHTML = `<div class="text-slate-500 italic">No pilots in ${cleanRoom} yet. Be the first!</div>`;
+                } else {
+                    rosterEl.innerHTML = rosterItems.map(p => `
+                        <div class="flex items-center justify-between bg-slate-900/70 px-2.5 py-1 rounded-lg border border-slate-800/80">
+                            <span class="flex items-center gap-2 font-semibold text-white truncate">
+                                <span class="w-2 h-2 rounded-full" style="background:${p.color}; box-shadow:0 0 8px ${p.color}"></span>
+                                ${p.name} ${p.uid === currentUser.uid ? '<span class="text-[10px] text-cyan-400">(YOU)</span>' : ''}
+                            </span>
+                            <span class="text-[10px] font-display ${p.status === 'PLAYING' ? 'text-emerald-400' : 'text-amber-400'}">
+                                ${p.status === 'PLAYING' ? 'IN ARENA' : 'IN LOBBY'}
+                            </span>
+                        </div>
+                    `).join("");
+                }
+
+                // Sync remote players into local arena
+                for (const [uid, data] of activeRemoteMap.entries()) {
+                    let remoteEnt = remotePlayers.get(uid);
+                    if (!remoteEnt) {
+                        remoteEnt = new Entity(uid, data.name, data.x, data.y, data.color, false);
+                        remotePlayers.set(uid, remoteEnt);
+                    }
+                    remoteEnt.name = data.name;
+                    remoteEnt.color = data.color;
+                    remoteEnt.targetX = data.x;
+                    remoteEnt.targetY = data.y;
+                    remoteEnt.targetAngle = data.angle;
+                    remoteEnt.mass = data.mass;
+                    remoteEnt.hp = data.hp;
+                    remoteEnt.isDashing = data.isDashing;
+                    remoteEnt.invulnTimer = data.invulnTimer || 0;
+
+                    // Trigger visual shockwave if remote player just fired EMP
+                    if (data.lastEmpTime && data.lastEmpTime !== remoteEnt.lastEmpTime) {
+                        remoteEnt.lastEmpTime = data.lastEmpTime;
+                        shockwaves.push({
+                            x: data.x,
+                            y: data.y,
+                            radius: remoteEnt.radius,
+                            maxRadius: remoteEnt.radius * 4.5 + 120,
+                            color: data.color,
+                            alpha: 1
+                        });
+                    }
+                }
+
+                // Remove players who left or were eliminated
+                for (const uid of remotePlayers.keys()) {
+                    if (!activeRemoteMap.has(uid)) {
+                        remotePlayers.delete(uid);
+                    }
+                }
+            }, (error) => {
+                console.error("Room sync error:", error);
+            });
+        }
+
+        async function broadcastPlayerState(status = "PLAYING") {
+            if (!db || !currentUser) return;
+            const playerRef = doc(db, 'artifacts', appId, 'public', 'data', `arena_players_${currentRoom}`, currentUser.uid);
+            const rawName = document.getElementById("playerNameInput").value.trim() || "Pilot_" + currentUser.uid.slice(0, 4);
+
+            const payload = {
+                name: player ? player.name : rawName,
+                color: player ? player.color : selectedColor,
+                status: status,
+                x: player ? Math.round(player.x) : WORLD_SIZE / 2,
+                y: player ? Math.round(player.y) : WORLD_SIZE / 2,
+                angle: player ? Number(player.angle.toFixed(2)) : 0,
+                mass: player ? Math.floor(player.mass) : INITIAL_MASS,
+                hp: player ? Math.round(player.hp) : 100,
+                isDashing: player ? player.isDashing : false,
+                invulnTimer: player ? Number(player.invulnTimer.toFixed(1)) : 0,
+                lastEmpTime: player ? (player.lastEmpTime || 0) : 0,
+                updatedAt: Date.now()
+            };
+
+            try {
+                await setDoc(playerRef, payload);
+            } catch (e) {
+                console.warn("Sync write skipped:", e);
+            }
+        }
+
+        async function removePlayerFromServer() {
+            if (!db || !currentUser) return;
+            try {
+                const playerRef = doc(db, 'artifacts', appId, 'public', 'data', `arena_players_${currentRoom}`, currentUser.uid);
+                await deleteDoc(playerRef);
+            } catch (e) {
+                // Ignore cleanup errors on unload
+            }
+        }
+
+        window.addEventListener("beforeunload", removePlayerFromServer);
+
+        // ==========================================
+        // 1. AUDIO SYNTHESIZER (TONE.JS)
+        // ==========================================
+        const SoundFX = {
+            initialized: false,
+            orbSynth: null,
+            dashSynth: null,
+            empSynth: null,
+            killSynth: null,
+
+            init() {
+                if (this.initialized || typeof Tone === 'undefined') return;
+                try {
+                    Tone.start();
+                    this.orbSynth = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: "sine" },
+                        envelope: { attack: 0.005, decay: 0.1, sustain: 0, release: 0.1 }
+                    }).toDestination();
+                    this.orbSynth.volume.value = -14;
+
+                    this.dashSynth = new Tone.NoiseSynth({
+                        noise: { type: "pink" },
+                        envelope: { attack: 0.01, decay: 0.2, sustain: 0, release: 0.1 }
+                    }).toDestination();
+                    this.dashSynth.volume.value = -12;
+
+                    this.empSynth = new Tone.MembraneSynth({
+                        pitchDecay: 0.08,
+                        octaves: 6,
+                        oscillator: { type: "sine" }
+                    }).toDestination();
+                    this.empSynth.volume.value = -6;
+
+                    this.killSynth = new Tone.PolySynth(Tone.AMSynth).toDestination();
+                    this.killSynth.volume.value = -8;
+
+                    this.initialized = true;
+                } catch (e) {
+                    console.warn("Audio init skipped:", e);
+                }
+            },
+
+            playOrb(mass) {
+                if (!this.initialized) return;
+                const notes = ["C5", "E5", "G5", "B5", "D6"];
+                const note = notes[Math.floor(Math.random() * notes.length)];
+                this.orbSynth.triggerAttackRelease(note, "32n");
+            },
+
+            playDash() {
+                if (!this.initialized) return;
+                this.dashSynth.triggerAttackRelease("16n");
+            },
+
+            playEMP() {
+                if (!this.initialized) return;
+                this.empSynth.triggerAttackRelease("C1", "4n");
+            },
+
+            playKill() {
+                if (!this.initialized) return;
+                this.killSynth.triggerAttackRelease(["C4", "G4", "C5"], "8n");
+            }
+        };
+
+        // ==========================================
+        // 2. GAME CONFIGURATION & CONSTANTS
+        // ==========================================
+        const WORLD_SIZE = 3200;
+        const INITIAL_MASS = 100;
+        const ORB_COUNT = 260;
+
+        const NEON_COLORS = [
+            "#00f3ff", "#ff007f", "#00ff88", "#ffaa00",
+            "#a855f7", "#38bdf8", "#f43f5e", "#eab308"
+        ];
+
+        // ==========================================
+        // 3. CANVAS & RESPONSIVE SETUP
+        // ==========================================
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+
+        function resizeCanvas() {
+            width = window.innerWidth;
+            height = window.innerHeight;
+            canvas.width = width;
+            canvas.height = height;
+        }
+        window.addEventListener("resize", resizeCanvas);
+        resizeCanvas();
+
+        // ==========================================
+        // 4. GAME STATE & ENTITIES
+        // ==========================================
+        let gameState = "LOBBY"; // LOBBY, PLAYING, GAMEOVER
+        let selectedColor = "#00f3ff";
+        let player = null;
+        let remotePlayers = new Map(); // Real online players keyed by UID
+        let orbs = [];
+        let particles = [];
+        let shockwaves = [];
+        let floatingTexts = [];
+        let camera = { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2, zoom: 1 };
+        let screenShake = 0;
+
+        // Input tracking
+        const input = {
+            mouseX: width / 2,
+            mouseY: height / 2,
+            useMouse: true,
+            keys: {},
+            joyX: 0,
+            joyY: 0,
+            joyActive: false
+        };
+
+        // Utility functions
+        const rand = (min, max) => Math.random() * (max - min) + min;
+        const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+        const lerp = (a, b, t) => a + (b - a) * t;
+
+        class Entity {
+            constructor(id, name, x, y, color, isPlayer = false) {
+                this.id = id;
+                this.name = name;
+                this.x = x;
+                this.y = y;
+                this.targetX = x;
+                this.targetY = y;
+                this.vx = 0;
+                this.vy = 0;
+                this.angle = rand(0, Math.PI * 2);
+                this.targetAngle = this.angle;
+                this.color = color;
+                this.isPlayer = isPlayer;
+
+                this.mass = INITIAL_MASS;
+                this.peakMass = INITIAL_MASS;
+                this.kills = 0;
+                this.bestRank = 1;
+
+                this.hp = 100;
+                this.maxHp = 100;
+                this.boost = 100;
+                this.isDashing = false;
+                this.dashTimer = 0;
+                this.empCooldown = 0;
+                this.invulnTimer = 2.0; // 2 seconds spawn shield
+                this.lastEmpTime = 0;
+
+                this.trail = [];
+            }
+
+            get radius() {
+                return 16 + Math.sqrt(this.mass) * 1.45;
+            }
+
+            get maxSpeed() {
+                // Slightly slower as you grow massive, balanced by dash
+                const base = Math.max(210, 340 - Math.sqrt(this.mass) * 2.2);
+                return this.isDashing ? base * 2.15 : base;
+            }
+
+            triggerDash() {
+                if (this.boost >= 30 && !this.isDashing) {
+                    this.boost -= 30;
+                    this.isDashing = true;
+                    this.dashTimer = 0.28;
+                    if (this.isPlayer) SoundFX.playDash();
+
+                    // Spawn dash burst particles
+                    for (let i = 0; i < 12; i++) {
+                        particles.push({
+                            x: this.x,
+                            y: this.y,
+                            vx: -Math.cos(this.angle) * rand(100, 300) + rand(-80, 80),
+                            vy: -Math.sin(this.angle) * rand(100, 300) + rand(-80, 80),
+                            life: 0.4,
+                            maxLife: 0.4,
+                            size: rand(3, 7),
+                            color: this.color
+                        });
+                    }
+                }
+            }
+
+            triggerEMP() {
+                if (this.mass >= 250 && this.empCooldown <= 0) {
+                    this.mass -= 60; // Costs mass to fire shockwave
+                    this.empCooldown = 4.0;
+                    this.lastEmpTime = Date.now();
+                    const blastRadius = this.radius * 4.5 + 120;
+
+                    if (this.isPlayer) {
+                        SoundFX.playEMP();
+                        screenShake = 12;
+                        broadcastPlayerState("PLAYING");
+                    }
+
+                    shockwaves.push({
+                        x: this.x,
+                        y: this.y,
+                        radius: this.radius,
+                        maxRadius: blastRadius,
+                        color: this.color,
+                        alpha: 1
+                    });
+
+                    // Knockback and damage nearby online enemies
+                    remotePlayers.forEach(other => {
+                        const d = dist(this.x, this.y, other.x, other.y);
+                        if (d < blastRadius) {
+                            const pushAngle = Math.atan2(other.y - this.y, other.x - this.x);
+                            const force = (1 - d / blastRadius) * 750;
+                            other.vx += Math.cos(pushAngle) * force;
+                            other.vy += Math.sin(pushAngle) * force;
+                            other.hp -= 18;
+                            if (other.hp <= 0) {
+                                handleElimination(this, other);
+                            }
+                        }
+                    });
+                }
+            }
+
+            update(dt) {
+                if (this.invulnTimer > 0) this.invulnTimer -= dt;
+                if (this.empCooldown > 0) this.empCooldown -= dt;
+
+                // Remote online players smoothly interpolate toward latest network coordinates
+                if (!this.isPlayer) {
+                    this.x = lerp(this.x, this.targetX, Math.min(1, 14 * dt));
+                    this.y = lerp(this.y, this.targetY, Math.min(1, 14 * dt));
+
+                    let diff = this.targetAngle - this.angle;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    this.angle += diff * Math.min(1, 14 * dt);
+
+                    this.trail.push({ x: this.x, y: this.y });
+                    if (this.trail.length > 14) this.trail.shift();
+                    return;
+                }
+
+                // Dash timer & boost regeneration
+                if (this.isDashing) {
+                    this.dashTimer -= dt;
+                    if (this.dashTimer <= 0) this.isDashing = false;
+                } else {
+                    this.boost = Math.min(100, this.boost + 18 * dt);
+                }
+
+                // Passive HP regen
+                if (this.hp < this.maxHp) {
+                    this.hp = Math.min(this.maxHp, this.hp + 4 * dt);
+                }
+
+                // Steering logic for local player
+                let targetAngle = this.angle;
+                let thrust = 1;
+
+                if (input.joyActive) {
+                    targetAngle = Math.atan2(input.joyY, input.joyX);
+                    thrust = Math.min(1, Math.hypot(input.joyX, input.joyY));
+                } else if (input.keys["KeyW"] || input.keys["ArrowUp"] || input.keys["KeyS"] || input.keys["ArrowDown"] || input.keys["KeyA"] || input.keys["ArrowLeft"] || input.keys["KeyD"] || input.keys["ArrowRight"]) {
+                    let kx = 0, ky = 0;
+                    if (input.keys["KeyW"] || input.keys["ArrowUp"]) ky -= 1;
+                    if (input.keys["KeyS"] || input.keys["ArrowDown"]) ky += 1;
+                    if (input.keys["KeyA"] || input.keys["ArrowLeft"]) kx -= 1;
+                    if (input.keys["KeyD"] || input.keys["ArrowRight"]) kx += 1;
+                    if (kx !== 0 || ky !== 0) {
+                        targetAngle = Math.atan2(ky, kx);
+                    } else {
+                        thrust = 0;
+                    }
+                } else if (input.useMouse) {
+                    const dx = input.mouseX - width / 2;
+                    const dy = input.mouseY - height / 2;
+                    targetAngle = Math.atan2(dy, dx);
+                    thrust = Math.min(1, Math.hypot(dx, dy) / 80);
+                }
+
+                // Smooth angular interpolation
+                let diff = targetAngle - this.angle;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                this.angle += diff * Math.min(1, 10 * dt);
+
+                // Apply velocity
+                const accel = this.maxSpeed * 4.5 * thrust;
+                this.vx += Math.cos(this.angle) * accel * dt;
+                this.vy += Math.sin(this.angle) * accel * dt;
+
+                // Friction / Drag
+                this.vx *= Math.pow(0.04, dt);
+                this.vy *= Math.pow(0.04, dt);
+
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+
+                // Arena Wall Bounce
+                const r = this.radius;
+                if (this.x < r) { this.x = r; this.vx *= -0.7; }
+                if (this.x > WORLD_SIZE - r) { this.x = WORLD_SIZE - r; this.vx *= -0.7; }
+                if (this.y < r) { this.y = r; this.vy *= -0.7; }
+                if (this.y > WORLD_SIZE - r) { this.y = WORLD_SIZE - r; this.vy *= -0.7; }
+
+                // Record neon ribbon trail
+                this.trail.push({ x: this.x, y: this.y });
+                if (this.trail.length > 14) this.trail.shift();
+
+                // Track stats
+                if (this.mass > this.peakMass) this.peakMass = Math.floor(this.mass);
+            }
+
+            draw(ctx) {
+                const r = this.radius;
+
+                // 1. Draw glowing motion trail
+                if (this.trail.length > 1) {
+                    ctx.save();
+                    for (let i = 0; i < this.trail.length - 1; i++) {
+                        const ratio = i / this.trail.length;
+                        ctx.beginPath();
+                        ctx.moveTo(this.trail[i].x, this.trail[i].y);
+                        ctx.lineTo(this.trail[i + 1].x, this.trail[i + 1].y);
+                        ctx.strokeStyle = this.color;
+                        ctx.globalAlpha = ratio * (this.isDashing ? 0.65 : 0.28);
+                        ctx.lineWidth = r * ratio * 1.1;
+                        ctx.lineCap = "round";
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                }
+
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                // Spawn invulnerability ring
+                if (this.invulnTimer > 0) {
+                    ctx.beginPath();
+                    ctx.arc(0, 0, r + 10, 0, Math.PI * 2);
+                    ctx.strokeStyle = "#ffffff";
+                    ctx.setLineDash([6, 6]);
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+
+                // Outer Neon Aura
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = this.isDashing ? 30 : 18;
+
+                // Rotate ship body
+                ctx.save();
+                ctx.rotate(this.angle);
+
+                // Sleek Cyber-Aero Ship Chassis
+                ctx.beginPath();
+                ctx.moveTo(r * 1.15, 0);
+                ctx.lineTo(-r * 0.75, r * 0.85);
+                ctx.lineTo(-r * 0.45, 0);
+                ctx.lineTo(-r * 0.75, -r * 0.85);
+                ctx.closePath();
+
+                ctx.fillStyle = "#0b1120";
+                ctx.fill();
+                ctx.lineWidth = 3.5;
+                ctx.strokeStyle = this.color;
+                ctx.stroke();
+
+                // Inner Core Reactor
+                ctx.beginPath();
+                ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+
+                ctx.restore();
+                ctx.shadowBlur = 0;
+
+                // Player Callsign & Mass Tag
+                ctx.font = "700 13px 'Inter', sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#ffffff";
+                ctx.fillText(this.name, 0, -r - 14);
+
+                ctx.font = "600 11px 'Orbitron', sans-serif";
+                ctx.fillStyle = this.color;
+                ctx.fillText(Math.floor(this.mass), 0, r + 18);
+
+                ctx.restore();
+            }
+        }
+
+        // ==========================================
+        // 5. WORLD SPAWNING & COMBAT MECHANICS
+        // ==========================================
+        function spawnOrb(x, y, value = 12, color = null) {
+            orbs.push({
+                x: x ?? rand(60, WORLD_SIZE - 60),
+                y: y ?? rand(60, WORLD_SIZE - 60),
+                value: value,
+                radius: value > 20 ? 9 : rand(4.5, 7),
+                color: color ?? NEON_COLORS[Math.floor(Math.random() * NEON_COLORS.length)],
+                pulse: rand(0, Math.PI * 2)
+            });
+        }
+
+        function initArena() {
+            orbs = [];
+            particles = [];
+            shockwaves = [];
+            floatingTexts = [];
+
+            for (let i = 0; i < ORB_COUNT; i++) {
+                spawnOrb();
+            }
+        }
+
+        function startMatch() {
+            SoundFX.init();
+            const rawName = document.getElementById("playerNameInput").value.trim();
+            const playerName = rawName || "Pilot_" + Math.floor(rand(100, 999));
+
+            if (orbs.length === 0) initArena();
+
+            player = new Entity(
+                currentUser ? currentUser.uid : "player_local",
+                playerName,
+                rand(400, WORLD_SIZE - 400),
+                rand(400, WORLD_SIZE - 400),
+                selectedColor,
+                true
+            );
+
+            gameState = "PLAYING";
+            document.getElementById("lobbyModal").classList.add("hidden");
+            document.getElementById("gameOverModal").classList.add("hidden");
+            document.getElementById("hud").classList.remove("hidden");
+
+            broadcastPlayerState("PLAYING");
+        }
+
+        function addKillFeed(killerName, victimName, isPlayerInvolved) {
+            const feed = document.getElementById("killFeed");
+            const item = document.createElement("div");
+            item.className = `text-xs px-2.5 py-1 rounded-lg backdrop-blur-md border transition-opacity duration-500 ${
+                isPlayerInvolved
+                    ? "bg-cyan-950/80 border-cyan-400/50 text-cyan-200 font-bold"
+                    : "bg-slate-900/70 border-slate-700/50 text-slate-300"
+            }`;
+            item.innerHTML = `<span class="text-white">${killerName}</span> ⚡ <span class="text-fuchsia-400">${victimName}</span>`;
+            feed.prepend(item);
+
+            if (feed.children.length > 4) {
+                feed.removeChild(feed.lastChild);
+            }
+            setTimeout(() => {
+                item.style.opacity = "0";
+                setTimeout(() => item.remove(), 500);
+            }, 4000);
+        }
+
+        function handleElimination(killer, victim) {
+            if (victim.eliminated) return;
+            victim.eliminated = true;
+
+            // Killer absorbs 65% of victim's mass and heals
+            killer.mass += victim.mass * 0.65;
+            killer.kills += 1;
+            killer.hp = Math.min(killer.maxHp, killer.hp + 35);
+
+            // Drop scatter orbs from remaining mass
+            const dropCount = Math.min(25, Math.floor(victim.mass / 18));
+            for (let i = 0; i < dropCount; i++) {
+                spawnOrb(
+                    victim.x + rand(-50, 50),
+                    victim.y + rand(-50, 50),
+                    24,
+                    victim.color
+                );
+            }
+
+            // Explosion particles
+            for (let i = 0; i < 30; i++) {
+                particles.push({
+                    x: victim.x,
+                    y: victim.y,
+                    vx: rand(-350, 350),
+                    vy: rand(-350, 350),
+                    life: 0.7,
+                    maxLife: 0.7,
+                    size: rand(4, 10),
+                    color: victim.color
+                });
+            }
+
+            addKillFeed(killer.name, victim.name, killer.isPlayer || victim.isPlayer);
+
+            if (killer.isPlayer) {
+                SoundFX.playKill();
+                screenShake = 10;
+                floatingTexts.push({
+                    x: victim.x,
+                    y: victim.y,
+                    text: `+${Math.floor(victim.mass * 0.65)} MASS!`,
+                    color: "#00ff88",
+                    life: 1.2
+                });
+            }
+
+            if (victim.isPlayer) {
+                // Player defeated -> Show Game Over summary & update status
+                gameState = "GAMEOVER";
+                broadcastPlayerState("LOBBY");
+                document.getElementById("hud").classList.add("hidden");
+                document.getElementById("eliminatedByText").innerHTML =
+                    `Taken down by <span class="text-fuchsia-400 font-bold">${killer.name}</span>`;
+                document.getElementById("statMass").textContent = player.peakMass;
+                document.getElementById("statKills").textContent = player.kills;
+                document.getElementById("statRank").textContent = "#" + player.bestRank;
+                document.getElementById("gameOverModal").classList.remove("hidden");
+            }
+        }
+
+        // ==========================================
+        // 6. MAIN UPDATE & RENDER LOOP
+        // ==========================================
+        let lastTime = performance.now();
+        let hudTimer = 0;
+
+        function update(dt) {
+            // Maintain orb count
+            while (orbs.length < ORB_COUNT) {
+                spawnOrb();
+            }
+
+            const activeEntities = [];
+            if (gameState === "PLAYING" && player && !player.eliminated) {
+                activeEntities.push(player);
+            }
+            remotePlayers.forEach(rp => {
+                if (!rp.eliminated) activeEntities.push(rp);
+            });
+
+            // Update all entities
+            activeEntities.forEach(ent => ent.update(dt));
+
+            // Broadcast local player coordinates to cloud every ~100ms
+            const nowMs = performance.now();
+            if (nowMs - lastSyncTime > 100) {
+                lastSyncTime = nowMs;
+                if (gameState === "PLAYING" && player && !player.eliminated) {
+                    broadcastPlayerState("PLAYING");
+                } else if (gameState === "LOBBY") {
+                    broadcastPlayerState("LOBBY");
+                }
+            }
+
+            // Orb collection check
+            for (let i = orbs.length - 1; i >= 0; i--) {
+                const o = orbs[i];
+                o.pulse += dt * 4;
+
+                for (const ent of activeEntities) {
+                    const d = dist(ent.x, ent.y, o.x, o.y);
+                    // Magnetic pull when close
+                    if (d < ent.radius + 45) {
+                        o.x = lerp(o.x, ent.x, 12 * dt);
+                        o.y = lerp(o.y, ent.y, 12 * dt);
+                    }
+                    if (d < ent.radius + o.radius) {
+                        ent.mass += o.value;
+                        ent.boost = Math.min(100, ent.boost + 3);
+                        if (ent.isPlayer) SoundFX.playOrb(ent.mass);
+                        orbs.splice(i, 1);
+                        break;
+                    }
+                }
+            }
+
+            // Entity vs Entity Collisions
+            for (let i = 0; i < activeEntities.length; i++) {
+                for (let j = i + 1; j < activeEntities.length; j++) {
+                    const a = activeEntities[i];
+                    const b = activeEntities[j];
+                    const d = dist(a.x, a.y, b.x, b.y);
+                    const minDist = a.radius + b.radius * 0.85;
+
+                    if (d < minDist) {
+                        if (a.invulnTimer > 0 || b.invulnTimer > 0) continue;
+
+                        // Larger entity consumes smaller entity if >= 15% larger
+                        if (a.mass > b.mass * 1.15) {
+                            handleElimination(a, b);
+                        } else if (b.mass > a.mass * 1.15) {
+                            handleElimination(b, a);
+                        } else {
+                            // Equal mass: elastic bounce + dash clash damage
+                            const angle = Math.atan2(b.y - a.y, b.x - a.x);
+                            const overlap = minDist - d;
+                            a.x -= Math.cos(angle) * overlap * 0.5;
+                            a.y -= Math.sin(angle) * overlap * 0.5;
+                            b.x += Math.cos(angle) * overlap * 0.5;
+                            b.y += Math.sin(angle) * overlap * 0.5;
+
+                            a.vx -= Math.cos(angle) * 280;
+                            a.vy -= Math.sin(angle) * 280;
+                            b.vx += Math.cos(angle) * 280;
+                            b.vy += Math.sin(angle) * 280;
+
+                            if (a.isDashing && !b.isDashing) {
+                                b.hp -= 25;
+                                if (b.hp <= 0) handleElimination(a, b);
+                            } else if (b.isDashing && !a.isDashing) {
+                                a.hp -= 25;
+                                if (a.hp <= 0) handleElimination(b, a);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Update Particles & Shockwaves
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                const s = shockwaves[i];
+                s.radius += (s.maxRadius - s.radius) * 10 * dt;
+                s.alpha -= dt * 2.2;
+                if (s.alpha <= 0) shockwaves.splice(i, 1);
+            }
+
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                const ft = floatingTexts[i];
+                ft.y -= 45 * dt;
+                ft.life -= dt;
+                if (ft.life <= 0) floatingTexts.splice(i, 1);
+            }
+
+            // Camera Smooth Follow & Dynamic Zoom
+            if (gameState === "PLAYING" && player) {
+                camera.x = lerp(camera.x, player.x, 8 * dt);
+                camera.y = lerp(camera.y, player.y, 8 * dt);
+                const targetZoom = Math.max(0.55, Math.min(1.05, 110 / (90 + Math.sqrt(player.mass) * 1.4)));
+                camera.zoom = lerp(camera.zoom, targetZoom, 3 * dt);
+            } else {
+                // Spectate an online player or arena center during Lobby / GameOver
+                const firstOnline = remotePlayers.values().next().value;
+                if (firstOnline) {
+                    camera.x = lerp(camera.x, firstOnline.x, 3 * dt);
+                    camera.y = lerp(camera.y, firstOnline.y, 3 * dt);
+                    camera.zoom = lerp(camera.zoom, 0.75, 2 * dt);
+                } else {
+                    camera.x = lerp(camera.x, WORLD_SIZE / 2, 2 * dt);
+                    camera.y = lerp(camera.y, WORLD_SIZE / 2, 2 * dt);
+                    camera.zoom = lerp(camera.zoom, 0.65, 2 * dt);
+                }
+            }
+
+            if (screenShake > 0) {
+                screenShake = Math.max(0, screenShake - 35 * dt);
+            }
+
+            // Update HUD & Leaderboard every 150ms
+            hudTimer -= dt;
+            if (hudTimer <= 0 && gameState === "PLAYING" && player) {
+                hudTimer = 0.15;
+                updateHUD(activeEntities);
+            }
+        }
+
+        function updateHUD(activeEntities) {
+            // Update Shield & Boost Bars
+            const hpPct = Math.max(0, Math.round(player.hp));
+            document.getElementById("hpText").textContent = hpPct + "%";
+            document.getElementById("hpBar").style.width = hpPct + "%";
+
+            const boostPct = Math.round(player.boost);
+            document.getElementById("boostBar").style.width = boostPct + "%";
+            document.getElementById("boostText").textContent = boostPct >= 30 ? "READY" : boostPct + "%";
+
+            // Simulated realistic ping jitter
+            document.getElementById("pingDisplay").textContent = Math.floor(rand(19, 32)) + "ms";
+
+            // Sort Leaderboard
+            const sorted = [...activeEntities].sort((a, b) => b.mass - a.mass);
+            const playerRank = sorted.findIndex(e => e.id === player.id) + 1;
+            if (playerRank > 0 && playerRank < player.bestRank) {
+                player.bestRank = playerRank;
+            }
+
+            const list = document.getElementById("leaderboardList");
+            list.innerHTML = sorted.slice(0, 5).map((ent, idx) => {
+                const isMe = ent.isPlayer;
+                return `
+                    <li class="flex justify-between items-center ${isMe ? "text-cyan-300 font-extrabold" : "text-slate-300"}">
+                        <span class="truncate pr-2">
+                            <span class="text-slate-500 mr-1">#${idx + 1}</span>${ent.name}
+                        </span>
+                        <span class="font-display text-xs">${Math.floor(ent.mass)}</span>
+                    </li>
+                `;
+            }).join("");
+        }
+
+        function draw() {
+            // Clear deep space background
+            ctx.fillStyle = "#050811";
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.save();
+
+            // Apply Camera Transform + Screen Shake
+            const shakeX = screenShake > 0 ? rand(-screenShake, screenShake) : 0;
+            const shakeY = screenShake > 0 ? rand(-screenShake, screenShake) : 0;
+
+            ctx.translate(width / 2 + shakeX, height / 2 + shakeY);
+            ctx.scale(camera.zoom, camera.zoom);
+            ctx.translate(-camera.x, -camera.y);
+
+            // 1. Draw Cyber Grid Floor
+            const gridSize = 100;
+            const startX = Math.max(0, Math.floor((camera.x - (width / 2) / camera.zoom) / gridSize) * gridSize);
+            const endX = Math.min(WORLD_SIZE, Math.ceil((camera.x + (width / 2) / camera.zoom) / gridSize) * gridSize);
+            const startY = Math.max(0, Math.floor((camera.y - (height / 2) / camera.zoom) / gridSize) * gridSize);
+            const endY = Math.min(WORLD_SIZE, Math.ceil((camera.y + (height / 2) / camera.zoom) / gridSize) * gridSize);
+
+            ctx.strokeStyle = "rgba(0, 243, 255, 0.07)";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (let x = startX; x <= endX; x += gridSize) {
+                ctx.moveTo(x, startY);
+                ctx.lineTo(x, endY);
+            }
+            for (let y = startY; y <= endY; y += gridSize) {
+                ctx.moveTo(startX, y);
+                ctx.lineTo(endX, y);
+            }
+            ctx.stroke();
+
+            // 2. Draw Glowing Arena Perimeter Wall
+            ctx.strokeStyle = "#ff007f";
+            ctx.lineWidth = 8;
+            ctx.shadowColor = "#ff007f";
+            ctx.shadowBlur = 25;
+            ctx.strokeRect(0, 0, WORLD_SIZE, WORLD_SIZE);
+            ctx.shadowBlur = 0;
+
+            // 3. Draw Energy Orbs
+            for (const o of orbs) {
+                const pulseR = o.radius + Math.sin(o.pulse) * 1.4;
+                ctx.beginPath();
+                ctx.arc(o.x, o.y, pulseR, 0, Math.PI * 2);
+                ctx.fillStyle = o.color;
+                ctx.fill();
+            }
+
+            // 4. Draw EMP Shockwaves
+            for (const s of shockwaves) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+                ctx.strokeStyle = s.color;
+                ctx.globalAlpha = Math.max(0, s.alpha);
+                ctx.lineWidth = 6;
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // 5. Draw Particles
+            for (const p of particles) {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 6. Draw Online Players & Local Player (sorted by mass so bigger ships overlap smaller)
+            const renderList = [...remotePlayers.values()];
+            if (gameState === "PLAYING" && player && !player.eliminated) {
+                renderList.push(player);
+            }
+            renderList.sort((a, b) => a.mass - b.mass);
+            renderList.forEach(ent => ent.draw(ctx));
+
+            // 7. Draw Floating Score Popups
+            for (const ft of floatingTexts) {
+                ctx.save();
+                ctx.globalAlpha = Math.min(1, ft.life);
+                ctx.font = "800 16px 'Orbitron', sans-serif";
+                ctx.textAlign = "center";
+                ctx.fillStyle = ft.color;
+                ctx.fillText(ft.text, ft.x, ft.y);
+                ctx.restore();
+            }
+
+            ctx.restore();
+
+            // 8. Draw Radar Minimap (Bottom-Left on Desktop, Top-Center on Mobile)
+            if (gameState === "PLAYING" && player) {
+                drawMinimap(renderList);
+            }
+        }
+
+        function drawMinimap(entities) {
+            const mapSize = width < 640 ? 95 : 135;
+            const pad = 16;
+            const mapX = width < 640 ? (width / 2 - mapSize / 2) : pad;
+            const mapY = width < 640 ? 14 : (height - mapSize - pad);
+
+            ctx.save();
+            ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+            ctx.strokeStyle = "rgba(0, 243, 255, 0.35)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.roundRect(mapX, mapY, mapSize, mapSize, 12);
+            ctx.fill();
+            ctx.stroke();
+
+            // Plot entities on radar
+            entities.forEach(ent => {
+                const rx = mapX + (ent.x / WORLD_SIZE) * mapSize;
+                const ry = mapY + (ent.y / WORLD_SIZE) * mapSize;
+                ctx.beginPath();
+                ctx.arc(rx, ry, ent.isPlayer ? 4 : 2.5, 0, Math.PI * 2);
+                ctx.fillStyle = ent.isPlayer ? "#ffffff" : ent.color;
+                ctx.fill();
+            });
+
+            ctx.restore();
+        }
+
+        function gameLoop(now) {
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            update(dt);
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ==========================================
+        // 7. INPUT LISTENERS (DESKTOP & TOUCH)
+        // ==========================================
+        window.addEventListener("mousemove", e => {
+            input.mouseX = e.clientX;
+            input.mouseY = e.clientY;
+            input.useMouse = true;
+        });
+
+        window.addEventListener("mousedown", e => {
+            if (gameState !== "PLAYING" || !player) return;
+            if (e.button === 0) player.triggerDash();
+            if (e.button === 2) player.triggerEMP();
+        });
+
+        window.addEventListener("contextmenu", e => e.preventDefault());
+
+        window.addEventListener("keydown", e => {
+            input.keys[e.code] = true;
+            if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+                input.useMouse = false;
+            }
+            if (gameState === "PLAYING" && player) {
+                if (e.code === "Space") player.triggerDash();
+                if (e.code === "KeyE") player.triggerEMP();
+            }
+        });
+
+        window.addEventListener("keyup", e => {
+            input.keys[e.code] = false;
+        });
+
+        // Mobile Virtual Joystick Logic
+        const joyZone = document.getElementById("joystickZone");
+        const joyKnob = document.getElementById("joystickKnob");
+
+        joyZone.addEventListener("touchstart", e => {
+            e.preventDefault();
+            input.joyActive = true;
+            updateJoystick(e.touches[0]);
+        }, { passive: false });
+
+        joyZone.addEventListener("touchmove", e => {
+            e.preventDefault();
+            if (input.joyActive) updateJoystick(e.touches[0]);
+        }, { passive: false });
+
+        joyZone.addEventListener("touchend", () => {
+            input.joyActive = false;
+            input.joyX = 0;
+            input.joyY = 0;
+            joyKnob.style.transform = `translate(0px, 0px)`;
+        });
+
+        function updateJoystick(touch) {
+            const rect = joyZone.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const maxDist = rect.width / 2 - 20;
+
+            let dx = touch.clientX - centerX;
+            let dy = touch.clientY - centerY;
+            const distance = Math.hypot(dx, dy);
+
+            if (distance > maxDist) {
+                dx = (dx / distance) * maxDist;
+                dy = (dy / distance) * maxDist;
+            }
+
+            joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            input.joyX = dx / maxDist;
+            input.joyY = dy / maxDist;
+        }
+
+        document.getElementById("mobileDashBtn").addEventListener("touchstart", e => {
+            e.preventDefault();
+            if (player) player.triggerDash();
+        });
+
+        document.getElementById("mobileEmpBtn").addEventListener("touchstart", e => {
+            e.preventDefault();
+            if (player) player.triggerEMP();
+        });
+
+        // UI Button Events
+        document.querySelectorAll(".skin-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                document.querySelectorAll(".skin-btn").forEach(b => b.classList.remove("ring-2", "ring-white"));
+                btn.classList.add("ring-2", "ring-white");
+                selectedColor = btn.dataset.color;
+            });
+        });
+
+        // Room Code Switcher & Invite Link Copy
+        document.getElementById("roomCodeInput").addEventListener("change", (e) => {
+            removePlayerFromServer();
+            subscribeToRoom(e.target.value);
+            broadcastPlayerState("LOBBY");
+        });
+
+        document.getElementById("copyInviteBtn").addEventListener("click", () => {
+            const inviteUrl = window.location.href;
+            const tempInput = document.createElement("input");
+            tempInput.value = inviteUrl;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand("copy");
+            document.body.removeChild(tempInput);
+
+            const btn = document.getElementById("copyInviteBtn");
+            btn.textContent = "COPIED!";
+            setTimeout(() => { btn.textContent = "COPY INVITE"; }, 2000);
+        });
+
+        document.getElementById("playBtn").addEventListener("click", startMatch);
+        document.getElementById("respawnBtn").addEventListener("click", startMatch);
+
+        // Start arena & connect to online multiplayer on load
+        window.onload = function () {
+            initArena();
+            initMultiplayer();
+            requestAnimationFrame(gameLoop);
+        };
+    </script>
+</body>
+</html>
